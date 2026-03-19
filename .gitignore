@@ -1,0 +1,35 @@
+# Bundler
+/.bundle
+/vendor/bundle
+
+# Environment
+.env
+.env.*
+!.env.example
+
+# Rails
+/log/*
+!/log/.keep
+/tmp
+/storage
+/public/assets
+
+# Database
+/db/*.sqlite3
+/db/*.sqlite3-journal
+
+# Credentials — never commit these
+/config/master.key
+/config/credentials/*.key
+
+# OS
+.DS_Store
+Thumbs.db
+
+# Claude Code — never commit
+.claude/
+
+# Editor
+.vscode/
+.idea/
+*.swp
