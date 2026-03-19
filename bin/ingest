@@ -1,0 +1,15 @@
+#!/usr/bin/env ruby
+# frozen_string_literal: true
+
+# Entry point for the ingestion service.
+# Usage: bundle exec ruby bin/ingest
+# Docker: docker compose run --rm ingest
+
+require_relative "../config/environment"
+
+Rails.logger.info("[Ingest] Starting GitHub Push Event ingestion")
+
+# TODO (T7): EventIngestor.new.run
+# Placeholder until EventIngestor is implemented
+
+Rails.logger.info("[Ingest] Ingestion complete")

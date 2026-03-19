@@ -1,0 +1,66 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: github_ingest
+      POSTGRES_PASSWORD: github_ingest
+      POSTGRES_DB: github_ingest_development
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U github_ingest"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+    ports:
+      - "5432:5432"
+
+  web:
+    build: .
+    command: ./bin/rails server -b 0.0.0.0
+    environment:
+      DATABASE_URL: postgres://github_ingest:github_ingest@db:5432/github_ingest_development
+      RAILS_ENV: development
+      RAILS_LOG_TO_STDOUT: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+    ports:
+      - "3000:3000"
+    volumes:
+      - .:/rails
+      - bundle_cache:/usr/local/bundle
+
+  # docker compose run --rm ingest
+  ingest:
+    build: .
+    command: bundle exec ruby bin/ingest
+    environment:
+      DATABASE_URL: postgres://github_ingest:github_ingest@db:5432/github_ingest_development
+      RAILS_ENV: development
+      RAILS_LOG_TO_STDOUT: "true"
+      GITHUB_POLL_INTERVAL: "30"   # seconds between polls (respects rate limits)
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/rails
+      - bundle_cache:/usr/local/bundle
+
+  # docker compose run --rm test
+  test:
+    build: .
+    command: bundle exec rspec
+    environment:
+      DATABASE_URL: postgres://github_ingest:github_ingest@db:5432/github_ingest_test
+      RAILS_ENV: test
+    depends_on:
+      db:
+        condition: service_healthy
+    volumes:
+      - .:/rails
+      - bundle_cache:/usr/local/bundle
+
+volumes:
+  postgres_data:
+  bundle_cache:
