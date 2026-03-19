@@ -1,0 +1,33 @@
+{
+  "permissions": {
+    "allow": [
+      "Bash(bundle exec *)",
+      "Bash(bundle install*)",
+      "Bash(git add *)",
+      "Bash(git commit *)",
+      "Bash(git push *)",
+      "Bash(git status)",
+      "Bash(git log *)",
+      "Bash(git diff *)",
+      "Bash(rails *)",
+      "Bash(docker compose *)",
+      "Bash(mkdir *)",
+      "Bash(ls *)",
+      "Bash(cp *)"
+    ]
+  },
+  "hooks": {
+    "PostToolUse": [
+      {
+        "matcher": { "tool": "Edit" },
+        "handler": {
+          "type": "command",
+          "command": "echo '[Hook] File edited — remember to commit after each completed task'"
+        }
+      }
+    ]
+  },
+  "env": {
+    "RAILS_ENV": "development"
+  }
+}

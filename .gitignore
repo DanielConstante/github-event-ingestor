@@ -26,8 +26,8 @@
 .DS_Store
 Thumbs.db
 
-# Claude Code — internal tooling, not project code
-.claude/
+# Claude Code — only exclude machine-specific local settings
+.claude/settings.local.json
 
 # Editor
 .vscode/
