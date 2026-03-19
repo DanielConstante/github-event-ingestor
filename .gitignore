@@ -26,6 +26,9 @@
 .DS_Store
 Thumbs.db
 
+# Claude Code — internal tooling, not project code
+.claude/
+
 # Editor
 .vscode/
 .idea/
