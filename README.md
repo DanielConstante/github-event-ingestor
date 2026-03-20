@@ -64,7 +64,7 @@ docker compose run --rm test
 Expected output:
 
 ```
-24 examples, 0 failures
+34 examples, 0 failures
 ```
 
 ---
@@ -225,7 +225,7 @@ See [DESIGN_BRIEF.md](DESIGN_BRIEF.md) for architecture decisions and tradeoffs.
 docker compose run --rm test
 ```
 
-**31 examples, 0 failures**
+**34 examples, 0 failures**
 
 ### What is tested and why
 
