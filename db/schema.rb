@@ -10,7 +10,7 @@
 #
 # It's strongly recommended that you check this file into your version control system.
 
-ActiveRecord::Schema[7.2].define(version: 2026_03_19_212737) do
+ActiveRecord::Schema[7.2].define(version: 2026_03_20_135358) do
   # These are extensions that must be enabled in order to support this database
   enable_extension "plpgsql"
 
@@ -40,6 +40,18 @@ ActiveRecord::Schema[7.2].define(version: 2026_03_19_212737) do
     t.bigint "blob_id", null: false
     t.string "variation_digest", null: false
     t.index ["blob_id", "variation_digest"], name: "index_active_storage_variant_records_uniqueness", unique: true
+  end
+
+  create_table "actors", force: :cascade do |t|
+    t.integer "github_id", null: false
+    t.string "login", null: false
+    t.string "display_name"
+    t.string "avatar_url"
+    t.jsonb "raw_payload", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["github_id"], name: "index_actors_on_github_id", unique: true
+    t.index ["login"], name: "index_actors_on_login"
   end
 
   create_table "admins", force: :cascade do |t|
@@ -432,6 +444,20 @@ ActiveRecord::Schema[7.2].define(version: 2026_03_19_212737) do
     t.index ["company_id"], name: "index_recruiters_on_company_id"
     t.index ["email"], name: "index_recruiters_on_email", unique: true
     t.index ["reset_password_token"], name: "index_recruiters_on_reset_password_token", unique: true
+  end
+
+  create_table "repositories", force: :cascade do |t|
+    t.integer "github_id", null: false
+    t.string "name", null: false
+    t.string "full_name", null: false
+    t.text "description"
+    t.string "language"
+    t.jsonb "raw_payload", null: false
+    t.datetime "created_at", null: false
+    t.datetime "updated_at", null: false
+    t.index ["full_name"], name: "index_repositories_on_full_name"
+    t.index ["github_id"], name: "index_repositories_on_github_id", unique: true
+    t.index ["language"], name: "index_repositories_on_language"
   end
 
   create_table "saved_searches", force: :cascade do |t|
