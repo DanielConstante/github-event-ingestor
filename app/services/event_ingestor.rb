@@ -13,8 +13,8 @@ class EventIngestor
   def run
     @logger.info("[EventIngestor] Starting ingestion run")
 
-    events     = fetch_events
-    return unless events
+    events = fetch_events
+    return @logger.warn("[EventIngestor] Skipping run — could not fetch events") unless events
 
     push_events = filter_push_events(events)
     @logger.info("[EventIngestor] #{push_events.size} PushEvents out of #{events.size} total events")
