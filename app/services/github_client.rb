@@ -45,23 +45,36 @@ class GithubClient
     raise
   end
 
-  # Fetches the public events feed and returns parsed JSON.
-  # Respects rate limit headers — sleeps and retries once if nearly exhausted.
-  # Returns an Array of event hashes.
-  def fetch_events
-    @logger.info("[GithubClient] Fetching #{EVENTS_URL}")
+  # Fetches the public events feed.
+  # Supports conditional requests via ETag — if the feed hasn't changed,
+  # GitHub returns 304 Not Modified which does NOT count against the rate limit.
+  #
+  # Returns a result hash:
+  #   { events: [...], etag: "abc123", not_modified: false }  — new data
+  #   { events: [],    etag: "abc123", not_modified: true  }  — feed unchanged
+  def fetch_events(etag: nil)
+    @logger.info("[GithubClient] Fetching #{EVENTS_URL}#{etag ? ' (conditional)' : ''}")
 
     response = connection.get(EVENTS_URL) do |req|
-      req.headers["Accept"] = "application/vnd.github+json"
+      req.headers["Accept"]               = "application/vnd.github+json"
       req.headers["X-GitHub-Api-Version"] = "2022-11-28"
+      req.headers["If-None-Match"]        = etag if etag.present?
+    end
+
+    # 304 = feed unchanged since last request — free request, no quota used
+    if response.status == 304
+      @logger.info("[GithubClient] 304 Not Modified — feed unchanged, no quota used")
+      return { events: [], etag: etag, not_modified: true }
     end
 
     handle_rate_limit_headers(response)
     handle_error_response(response)
 
-    events = parse_body(response.body)
-    @logger.info("[GithubClient] Received #{events.size} events")
-    events
+    events       = parse_body(response.body)
+    response_etag = response.headers["etag"]
+    @logger.info("[GithubClient] Received #{events.size} events (etag: #{response_etag})")
+
+    { events: events, etag: response_etag, not_modified: false }
   rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
     @logger.error("[GithubClient] Network error: #{e.message}")
     raise

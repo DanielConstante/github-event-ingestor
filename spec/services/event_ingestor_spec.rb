@@ -22,10 +22,16 @@ RSpec.describe EventIngestor do
 
   let(:non_push_event) { { "id" => "xyz999", "type" => "IssueEvent" } }
 
+  # Helper to build the result hash GithubClient now returns
+  def events_result(events, etag: "etag-123", not_modified: false)
+    { events: events, etag: etag, not_modified: not_modified }
+  end
+
   describe "#run" do
     context "when events include PushEvents" do
       before do
-        allow(mock_client).to receive(:fetch_events).and_return([push_event, non_push_event])
+        allow(mock_client).to receive(:fetch_events)
+          .and_return(events_result([push_event, non_push_event]))
       end
 
       it "persists only PushEvents" do
@@ -36,11 +42,32 @@ RSpec.describe EventIngestor do
         ingestor.run
         expect(PushEvent.find_by(github_id: "xyz999")).to be_nil
       end
+
+      it "stores the etag in the cursor for next run" do
+        ingestor.run
+        expect(IngestionCursor.for("events_etag").value).to eq("etag-123")
+      end
+    end
+
+    context "when GitHub returns 304 Not Modified" do
+      before do
+        allow(mock_client).to receive(:fetch_events)
+          .and_return(events_result([], not_modified: true))
+      end
+
+      it "persists nothing" do
+        expect { ingestor.run }.not_to change(PushEvent, :count)
+      end
+
+      it "does not raise" do
+        expect { ingestor.run }.not_to raise_error
+      end
     end
 
     context "when the same event is ingested twice" do
       before do
-        allow(mock_client).to receive(:fetch_events).and_return([push_event])
+        allow(mock_client).to receive(:fetch_events)
+          .and_return(events_result([push_event]))
       end
 
       it "does not create duplicate records" do
@@ -52,12 +79,12 @@ RSpec.describe EventIngestor do
     context "when rate limited" do
       before do
         call_count = 0
-        allow(mock_client).to receive(:fetch_events) do
+        allow(mock_client).to receive(:fetch_events) do |**|
           call_count += 1
           if call_count == 1
             raise GithubClient::RateLimitError.new(retry_after: 0)
           else
-            [push_event]
+            events_result([push_event])
           end
         end
       end
@@ -95,7 +122,8 @@ RSpec.describe EventIngestor do
 
     context "when no PushEvents are present" do
       before do
-        allow(mock_client).to receive(:fetch_events).and_return([non_push_event])
+        allow(mock_client).to receive(:fetch_events)
+          .and_return(events_result([non_push_event]))
       end
 
       it "persists nothing" do

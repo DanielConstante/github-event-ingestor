@@ -1,5 +1,6 @@
 class EventIngestor
   PUSH_EVENT_TYPE = "PushEvent"
+  EVENTS_CURSOR   = "events_etag"
 
   def initialize(client: GithubClient.new, enricher: EventEnricher.new, logger: Rails.logger)
     @client   = client
@@ -10,23 +11,22 @@ class EventIngestor
   # Fetches the public events feed, filters PushEvents, and persists them.
   # Safe to call repeatedly — duplicate events are silently skipped via
   # the unique index on github_id (ON CONFLICT DO NOTHING).
+  # Uses ETag caching — unchanged feeds return 304 and cost zero quota.
   def run
     @logger.info("[EventIngestor] Starting ingestion run")
 
-    events = fetch_events
-    return @logger.warn("[EventIngestor] Skipping run — could not fetch events") unless events
+    result = fetch_events
+    return @logger.warn("[EventIngestor] Skipping run — could not fetch events") unless result
+    return @logger.info("[EventIngestor] Feed unchanged (304) — no new events") if result[:not_modified]
 
+    events = result[:events]
     push_events = filter_push_events(events)
     @logger.info("[EventIngestor] #{push_events.size} PushEvents out of #{events.size} total events")
 
-    return @logger.info("[EventIngestor] No PushEvents to persist") if push_events.empty?
-
-    persist(push_events)
+    persist(push_events) if push_events.any?
     @enricher.enrich_pending
     @logger.info("[EventIngestor] Ingestion run complete")
   rescue => e
-    # Catch-all: log and surface without crashing the process.
-    # Transient errors (DB timeouts, etc.) will recover on next run.
     @logger.error("[EventIngestor] Unexpected error: #{e.class} — #{e.message}")
     @logger.error(e.backtrace.first(5).join("\n"))
   end
@@ -34,7 +34,10 @@ class EventIngestor
   private
 
   def fetch_events
-    @client.fetch_events
+    cursor = IngestionCursor.for(EVENTS_CURSOR)
+    result = @client.fetch_events(etag: cursor.value)
+    cursor.update_value(result[:etag]) if result[:etag].present? && !result[:not_modified]
+    result
   rescue GithubClient::RateLimitError => e
     @logger.warn("[EventIngestor] Rate limited — sleeping #{e.retry_after}s then retrying")
     sleep(e.retry_after)
@@ -80,7 +83,7 @@ class EventIngestor
     }
   rescue => e
     @logger.error("[EventIngestor] Failed to map event #{event['id']}: #{e.message}")
-    nil  # filter_map drops nils — one bad event won't abort the batch
+    nil
   end
 
   def parse_time(value)
