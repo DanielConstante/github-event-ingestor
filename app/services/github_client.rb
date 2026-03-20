@@ -27,6 +27,24 @@ class GithubClient
     @logger = logger
   end
 
+  # Fetches any GitHub API URL and returns parsed JSON.
+  # Used by EventEnricher to retrieve actor and repository details.
+  def fetch(url)
+    @logger.info("[GithubClient] Fetching #{url}")
+
+    response = connection.get(url) do |req|
+      req.headers["Accept"]              = "application/vnd.github+json"
+      req.headers["X-GitHub-Api-Version"] = "2022-11-28"
+    end
+
+    handle_rate_limit_headers(response)
+    handle_error_response(response)
+    parse_body(response.body)
+  rescue Faraday::TimeoutError, Faraday::ConnectionFailed => e
+    @logger.error("[GithubClient] Network error fetching #{url}: #{e.message}")
+    raise
+  end
+
   # Fetches the public events feed and returns parsed JSON.
   # Respects rate limit headers — sleeps and retries once if nearly exhausted.
   # Returns an Array of event hashes.

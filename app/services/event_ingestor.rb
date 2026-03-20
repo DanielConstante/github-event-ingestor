@@ -1,9 +1,10 @@
 class EventIngestor
   PUSH_EVENT_TYPE = "PushEvent"
 
-  def initialize(client: GithubClient.new, logger: Rails.logger)
-    @client = client
-    @logger = logger
+  def initialize(client: GithubClient.new, enricher: EventEnricher.new, logger: Rails.logger)
+    @client   = client
+    @enricher = enricher
+    @logger   = logger
   end
 
   # Fetches the public events feed, filters PushEvents, and persists them.
@@ -21,6 +22,7 @@ class EventIngestor
     return @logger.info("[EventIngestor] No PushEvents to persist") if push_events.empty?
 
     persist(push_events)
+    @enricher.enrich_pending
     @logger.info("[EventIngestor] Ingestion run complete")
   rescue => e
     # Catch-all: log and surface without crashing the process.
