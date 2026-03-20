@@ -117,4 +117,41 @@ RSpec.describe GithubClient do
       end
     end
   end
+
+  describe "#fetch" do
+    let(:resource_url) { "https://api.github.com/users/octocat" }
+    let(:user_payload) { { "id" => 1, "login" => "octocat" } }
+
+    context "when response is successful" do
+      before do
+        stub_request(:get, resource_url).to_return(
+          status: 200, body: user_payload.to_json, headers: default_headers
+        )
+      end
+
+      it "returns parsed JSON" do
+        expect(client.fetch(resource_url)).to eq(user_payload)
+      end
+    end
+
+    context "when the resource returns an error" do
+      before do
+        stub_request(:get, resource_url).to_return(status: 404, body: "Not Found")
+      end
+
+      it "raises ApiError" do
+        expect { client.fetch(resource_url) }.to raise_error(GithubClient::ApiError) do |e|
+          expect(e.status).to eq(404)
+        end
+      end
+    end
+
+    context "when a network error occurs" do
+      before { stub_request(:get, resource_url).to_raise(Faraday::ConnectionFailed.new("connection refused")) }
+
+      it "re-raises the network error" do
+        expect { client.fetch(resource_url) }.to raise_error(Faraday::ConnectionFailed)
+      end
+    end
+  end
 end

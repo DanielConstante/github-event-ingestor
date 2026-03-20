@@ -111,6 +111,14 @@ On a second run, enrichment skips known actors and repos:
 2024-01-01T12:30:02.351Z INFO  [EventEnricher] Enriching 2 event(s)
 ```
 
+When the events feed hasn't changed (ETag cache hit):
+
+```
+2024-01-01T12:30:00.001Z INFO  [GithubClient] Fetching https://api.github.com/events (conditional)
+2024-01-01T12:30:00.800Z INFO  [GithubClient] 304 Not Modified — feed unchanged, no quota used
+2024-01-01T12:30:00.801Z INFO  [EventIngestor] Feed unchanged (304) — no new events
+```
+
 ### 2. Query the database
 
 Connect to PostgreSQL:
@@ -194,16 +202,43 @@ docker compose logs -f | grep "Saved:"
 
 ```
 app/services/
-  github_client.rb     # HTTP boundary — all GitHub API calls
-  event_ingestor.rb    # Orchestrates fetch → filter → persist
+  github_client.rb     # HTTP boundary — all GitHub API calls + ETag support
+  event_ingestor.rb    # Orchestrates fetch → filter → persist → enrich
   event_enricher.rb    # Resolves actor and repo data, caches by github_id
 
 app/models/
   push_event.rb        # Structured fields + raw jsonb payload
   actor.rb             # Enriched contributor data
   repository.rb        # Enriched repository data
+  ingestion_cursor.rb  # Persists ETag across restarts
 
 bin/ingest             # CLI entry point with poll loop and SIGTERM handling
 ```
 
 See [DESIGN_BRIEF.md](DESIGN_BRIEF.md) for architecture decisions and tradeoffs.
+
+---
+
+## Testing Strategy
+
+```bash
+docker compose run --rm test
+```
+
+**31 examples, 0 failures**
+
+### What is tested and why
+
+**GithubClient** — Fully unit tested with WebMock. Every HTTP scenario has a dedicated test: successful response with ETag, 304 Not Modified, rate limit exhaustion, HTTP 429, HTTP 500, malformed JSON, and network timeouts. This is the most critical boundary in the system — if it mishandles a rate limit response, the entire service breaks. I test it in complete isolation so regressions are caught without touching the network.
+
+**EventIngestor** — Unit tested with a mock client. Tests cover the full run lifecycle: PushEvent filtering, batch persistence, ETag cursor storage, 304 no-op handling, duplicate idempotency, rate limit retry, API error graceful handling, and network error handling. The ingestor is the orchestrator — it coordinates every other piece, so its error handling paths matter as much as the happy path.
+
+**EventEnricher** — Unit tested with a mock client. Tests cover: new actor/repo creation via API, DB cache hit (no API call made), partial failure (actor fails but repo still enriches), batch enrichment via `enrich_pending`, and the no-op case when all events are already enriched. The key behavior being protected is the DB-first deduplication — the test that verifies no API call is made for a known actor is the most important one in the suite.
+
+### What is not tested and why
+
+**`bin/ingest`** — The poll loop and SIGTERM handling are not unit tested. Testing process signal handling requires spawning subprocesses, which adds infrastructure complexity that isn't justified for this scope. The behavior is straightforward and verifiable by running `docker compose run --rm ingest`.
+
+**Database migrations** — Rails migration testing is low value for this codebase. The schema is simple and the constraints are enforced by model validations in tests.
+
+**End-to-end against live GitHub API** — Not included intentionally. Live API tests are flaky by nature (rate limits, network, changing data) and make CI unpredictable. WebMock stubs give deterministic coverage of all HTTP scenarios without the instability.

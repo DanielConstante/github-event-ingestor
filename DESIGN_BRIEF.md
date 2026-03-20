@@ -16,7 +16,9 @@ The service is structured around three focused objects that each own one concern
 
 **GithubClient** handles all HTTP communication with GitHub. It reads `X-RateLimit-Remaining` and `X-RateLimit-Reset` on every response and raises a typed `RateLimitError` before the quota hits zero. It knows nothing about the database or business logic — it is purely an HTTP boundary.
 
-**EventIngestor** orchestrates the ingest cycle. It calls GithubClient, filters for PushEvents, and persists them in a single batch using PostgreSQL's `INSERT ... ON CONFLICT DO NOTHING`. It catches `RateLimitError`, sleeps until the reset window, and retries without any external coordination. One bad event in a batch of 30 does not abort the other 29.
+**EventIngestor** orchestrates the ingest cycle. It reads the last ETag from `IngestionCursor`, passes it to GithubClient, and on a 304 response skips the run entirely — free request, zero quota consumed. On a 200 it filters for PushEvents, persists them in a single batch using PostgreSQL's `INSERT ... ON CONFLICT DO NOTHING`, and stores the new ETag for next time. It catches `RateLimitError`, sleeps until the reset window, and retries without any external coordination. One bad event in a batch of 30 does not abort the other 29.
+
+**IngestionCursor** is a small key-value table that persists state across restarts. Currently it holds the ETag for the events feed. This is intentionally minimal — it's not a job queue or scheduler, just durable state that would otherwise be lost when the container restarts.
 
 **EventEnricher** handles enrichment separately and deliberately. After events are persisted, it looks up unenriched records and resolves actor and repository data — but only by calling the GitHub API for records not already in the database. On a warm system, most actors and repos already exist and enrichment costs near-zero additional API calls. The deduplication is structural, not a feature I bolted on.
 
@@ -42,6 +44,8 @@ The first run is the expensive one — potentially 1 + 30 (actors) + 30 (repos) 
 
 Every subsequent run costs roughly 1–5 requests because enrichment is cached by `github_id`. I've seen this same pattern with Plaid in WaveBudget — the first sync is heavy, everything after is incremental.
 
+On top of enrichment caching, the service uses ETag-based conditional requests on the events feed. When the feed hasn't changed since the last poll, GitHub returns `304 Not Modified` with no body — and critically, this does not count against the 60 req/hour quota. On a busy system during off-peak hours, the majority of polls can return 304, meaning the quota is effectively unlimited for our purposes. The ETag is stored in `ingestion_cursors` so it survives container restarts.
+
 I check `X-RateLimit-Remaining <= 1` rather than `== 0` because at zero you've already made the exhausting request. Checking at one means we stop one call early and avoid getting hard-blocked mid-enrichment. The client also handles HTTP 429 (secondary rate limit) via `Retry-After` and HTTP 403 rate limit responses for completeness.
 
 I chose `sleep` over queuing background jobs intentionally for this scope. The ingestor runs in its own Docker service and the poll interval is configurable. Adding Sidekiq would introduce Redis as a dependency and operational complexity that isn't justified for a single-source ingestion job. If this service needed to fan out across multiple GitHub orgs or process webhooks at volume, that decision would flip immediately.
@@ -63,8 +67,6 @@ The service will not crash-loop. Each layer has its own error boundary: the clie
 **Authentication.** The brief explicitly calls for unauthenticated access. Adding a token would increase the rate limit to 5,000/hour, but it would also add secret management complexity that isn't part of the requirements.
 
 **Background job queue.** Sidekiq or Solid Queue would enable fan-out enrichment and non-blocking processing. For a single-source ingestion job running on a 30-second interval, the overhead isn't justified. The architecture makes it straightforward to add — `EventEnricher` is already a standalone service that could be enqueued rather than called inline.
-
-**ETag caching.** GitHub supports `If-None-Match` headers that return 304 when the events feed hasn't changed, saving the request against the quota. This would be the first thing I'd add in a production version — it's low complexity and high value when the poll interval is short.
 
 **Admin UI or HTTP endpoints.** The brief asks for an internal service, not a user-facing product. Rails is running in API-only mode and the only entry point is `bin/ingest`. A status endpoint for health checks would be a natural addition, but it's not in scope.
 
