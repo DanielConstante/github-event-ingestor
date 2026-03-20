@@ -1,15 +1,55 @@
 #!/usr/bin/env ruby
 # frozen_string_literal: true
 
-# Entry point for the ingestion service.
-# Usage: bundle exec ruby bin/ingest
-# Docker: docker compose run --rm ingest
+# Entry point for the GitHub Push Event ingestion service.
+#
+# Run once:
+#   bundle exec ruby bin/ingest
+#
+# Run continuously (Docker):
+#   docker compose run --rm ingest
+#   docker compose up   (keeps running with poll loop)
+#
+# Environment variables:
+#   GITHUB_POLL_INTERVAL  seconds between ingestion runs (default: 30)
+#   INGEST_ONCE           set to "true" to run once and exit (useful for testing)
 
 require_relative "../config/environment"
 
-Rails.logger.info("[Ingest] Starting GitHub Push Event ingestion")
+logger   = Rails.logger
+interval = ENV.fetch("GITHUB_POLL_INTERVAL", 30).to_i
+run_once = ENV["INGEST_ONCE"] == "true"
 
-# TODO (T7): EventIngestor.new.run
-# Placeholder until EventIngestor is implemented
+# Graceful shutdown — Docker sends SIGTERM on `docker compose down`.
+# We flip the flag so the loop exits cleanly after the current run finishes,
+# rather than being killed mid-write.
+$shutdown = false
+Signal.trap("SIGTERM") do
+  logger.info("[Ingest] SIGTERM received — finishing current run then shutting down")
+  $shutdown = true
+end
+Signal.trap("SIGINT") do
+  logger.info("[Ingest] SIGINT received — shutting down")
+  $shutdown = true
+end
 
-Rails.logger.info("[Ingest] Ingestion complete")
+logger.info("[Ingest] Starting — poll interval: #{interval}s | run_once: #{run_once}")
+
+loop do
+  begin
+    EventIngestor.new.run
+  rescue => e
+    # Top-level safety net — EventIngestor already rescues internally,
+    # but this ensures the loop never exits on an unexpected error.
+    logger.error("[Ingest] Unhandled error: #{e.class} — #{e.message}")
+  end
+
+  break if run_once || $shutdown
+
+  logger.info("[Ingest] Sleeping #{interval}s until next run")
+  sleep(interval)
+
+  break if $shutdown
+end
+
+logger.info("[Ingest] Shutdown complete")

@@ -31,7 +31,8 @@ services:
       - .:/rails
       - bundle_cache:/usr/local/bundle
 
-  # docker compose run --rm ingest
+  # docker compose run --rm ingest        → runs once then exits
+  # docker compose up ingest              → runs continuously on poll interval
   ingest:
     build: .
     command: bundle exec ruby bin/ingest
@@ -40,6 +41,7 @@ services:
       RAILS_ENV: development
       RAILS_LOG_TO_STDOUT: "true"
       GITHUB_POLL_INTERVAL: "30"   # seconds between polls (respects rate limits)
+      INGEST_ONCE: "true"          # docker compose run exits after one run
     depends_on:
       db:
         condition: service_healthy
